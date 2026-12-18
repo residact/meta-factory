@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Usine</title>
+  <link rel="preload" href="fonts/dm-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/manrope-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="base.css">
+  <!-- head -->
+</head>
+<body>
+  <header id="topbar">
+    <a class="brand" href="#/" title="Usine"><span class="brand-mark"></span><span>Usine</span></a>
+    <div id="project-switch" class="pswitch"></div>
+    <div id="cycle-pick" class="cypick" hidden></div>
+    <nav id="tabs"></nav>
+    <span class="spacer"></span>
+    <div id="factory-mini"></div>
+    <!-- actions -->
+    <div id="links"></div>
+    <div id="conn" class="conn off" title="Flux temps réel"><span class="dot"></span><span class="txt">Connexion…</span></div>
+  </header>
+  <main id="main"><div class="boot">Chargement de l'usine…</div></main>
+  <div id="drawer-backdrop" hidden></div>
+  <aside id="drawer" hidden></aside>
+  <div id="toasts"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
