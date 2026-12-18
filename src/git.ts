@@ -80,6 +80,17 @@ export class Git {
     if (staged.code !== 0) await this.git(`commit -q --no-verify -m ${JSON.stringify(message)} -- ${rel}`);
   }
 
+  async commitDesign(writes: string[], removed: string[]) {
+    const paths = [...writes];
+    for (const path of removed) {
+      if ((await this.git("ls-files --error-unmatch -- " + shQuote(":(literal)" + path))).code === 0) paths.push(path);
+    }
+    const list = paths.map(p => shQuote(":(literal)" + p)).join(" ");
+    await this.ok("add -A -- " + list);
+    if ((await this.git("diff --cached --quiet -- " + list)).code !== 0)
+      await this.ok("commit -q --no-verify -m 'Conception : corrections et fichiers fournis' -- " + list);
+  }
+
   /** Commite des chemins de la branche principale (documents de conception, assets fournis…). */
   async commitPaths(paths: string[], message: string) {
     const list = paths.filter((p) => existsSync(join(this.m.root, p))).map((p) => JSON.stringify(p)).join(" ");

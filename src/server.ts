@@ -1,3 +1,4 @@
+import { DesignConflict, type DesignChange } from "./design.ts";
 import type { Manifest } from "./config.ts";
 import type { ProductionFactory } from "./production.ts";
 import { TYPES } from "meta-factory/http";
@@ -338,6 +339,13 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
   );
 
   // --------------------------------------------------------------- conception
+  app.patch("/api/conception/design", wrap(async req => {
+    const b = body(req);
+    const f = F();
+    if (b.project !== f.m.root) throw new DesignConflict("Le projet actif a changé.");
+    return f.updateDesign(Number(b.cycle), b.changes as DesignChange[]);
+  }));
+
   app.get("/api/conception", wrap(() => F().conceptionView()));
 
   app.post(
@@ -357,7 +365,9 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
       const name = String(req.query.name ?? "");
       if (!name) throw new HttpError(400, "?name=<nom du fichier> manquant");
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, "Fichier vide");
-      return { path: await F().saveUpload(name, req.body, req.query.kind === "piece" ? "piece" : "asset") };
+      const f = F();
+      if (req.query.project && req.query.project !== f.m.root) throw new DesignConflict("Le projet actif a changé.");
+      return { path: await f.saveUpload(name, req.body, req.query.kind === "piece" ? "piece" : "asset") };
     }),
   );
 
@@ -416,7 +426,7 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
     wrap(async (req) => {
       const note = body(req).note;
       const n = typeof note === "string" && note.trim() ? note.trim() : null;
-      if (req.params.decision === "approve") await F().approveConception(n);
+      if (req.params.decision === "approve") await F().approveConception(n, body(req).revision as string | undefined);
       else if (req.params.decision === "reject") await F().rejectConception(n ?? "");
       else throw new HttpError(404, "Décision inconnue (approve | reject)");
       return F().conceptionView();
@@ -769,7 +779,7 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
   options.ui(app);
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err instanceof HttpError ? err.status : /introuvable|inconnu/i.test(String((err as Error)?.message)) ? 404 : 400;
+    const status = err instanceof DesignConflict ? 409 : err instanceof HttpError ? err.status : /introuvable|inconnu/i.test(String((err as Error)?.message)) ? 404 : 400;
     if (!(err instanceof HttpError)) console.error("[api]", (err as Error)?.message ?? err);
     if (!res.headersSent) res.status(status).json({ error: (err as Error)?.message ?? String(err) });
   });

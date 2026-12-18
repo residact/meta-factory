@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { designView, planDesign, applyDesign, designContext, DesignConflict, detachAssets, summaryPath } from "../src/design.ts";
+import type { Manifest } from "../src/config.ts";
+import type { ProjectState } from "../src/conception.ts";
+import { Git } from "../src/git.ts";
+
+test("Corrections, conflit, annotations et retrait récupérable dans un dépôt isolé", async t => {
+  const root = mkdtempSync(join(tmpdir(),"design-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const m = {root,sections:[],factory:{data:join(root,".usine")},tickets:{milestones:[]}} as unknown as Manifest;
+  const git = (...args:string[])=>execFileSync("git",["-c","user.name=Usine","-c","user.email=usine@localhost","-c","commit.gpgsign=false",...args],{cwd:root,encoding:"utf8"});
+  const path = "assets_utilisateur/mon image [1].png";
+  mkdirSync(join(root,"assets_utilisateur/atelier"),{recursive:true});
+  writeFileSync(join(root,path),"image");
+  writeFileSync(join(root,"assets_utilisateur/atelier/interne"),"interne");
+  git("init","-q"); git("add","."); git("commit","-qm","Initial");
+  writeFileSync(join(root,"autre"),"à conserver"); git("add","autre");
+  const {documents,supplied}=designView(m);
+  assert.equal(supplied.length,1);
+  const state={assets:[{decision:"fichier",fichiers:[path]}],manualDocs:[summaryPath]} as ProjectState;
+  const apply=(changes:Parameters<typeof planDesign>[1])=>applyDesign(m,new Git(m),planDesign(m,changes));
+  await apply([{...documents[0],text:"Bleu"},{...supplied[0],note:"Soleil"}]);
+  assert.match(designContext(m,state)!,/Soleil/);
+  assert.equal(git("diff","--cached","--name-only").trim(),"autre");
+  const edited=designView(m);
+  writeFileSync(join(root,summaryPath),"Vert");
+  assert.throws(()=>planDesign(m,[{...edited.documents[0],text:"Rose"}]),DesignConflict);
+  for (const p of ["../secret","docs/conception/11-jalons.md","assets_utilisateur/atelier/interne"])
+    assert.throws(()=>planDesign(m,[{path:p,revision:"",remove:true}]),/inconnu/);
+  await apply([{...edited.supplied[0],remove:true}]);
+  detachAssets(state,[path]);
+  assert.equal(state.assets[0].decision,null);
+  assert.equal(existsSync(join(root,path)),false);
+  assert.equal(git("ls-files", "assets_utilisateur").trim(),"assets_utilisateur/atelier/interne");
+  const dir=join(root,".usine/retraits");
+  assert.equal(readFileSync(join(dir,readdirSync(dir)[0],path),"utf8"),"image");
+  assert.doesNotMatch(designContext(m,state)!,/Soleil/);
+});

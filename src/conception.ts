@@ -27,6 +27,7 @@ export type AssetRequest = {
 };
 
 export type ProjectState = {
+  manualDocs?: string[];
   phase: Phase;
   conceptionConversationId: number | null;
   questions: { intro: string; items: Question[]; askedAt: number } | null;
@@ -65,6 +66,7 @@ export const ProjectDoc = defineDoc<ProjectState>({
 });
 
 export interface ConceptionHost {
+  withDesignLock?<T>(fn: () => Promise<T>): Promise<T>;
   m: Manifest;
   state(): ProjectState;
   save(mut: (s: ProjectState) => void): Promise<void>;
@@ -228,6 +230,7 @@ export function suggestMilestoneId(list: MilestoneDef[], afterId: string | null)
 }
 
 export function conceptionTools(host: ConceptionHost) {
+  const locked = host.withDesignLock ?? (<T>(fn: () => Promise<T>) => fn());
   const { m } = host;
   const sectionIds = sections(m).map((s) => s.id) as unknown as [SectionId, ...SectionId[]];
 
@@ -303,14 +306,16 @@ export function conceptionTools(host: ConceptionHost) {
     description:
       "Écrit (ou réécrit entièrement) une section du document de conception, en Markdown. Sois concret et chiffré : un ouvrier devra coder à partir de ça. Ce que l'humain a dit fait foi ; ce que tu as décidé seul, marque-le « (proposition) ».",
     parameters: obj({ section: oneOf(sectionIds), contenu: str({ description: "Markdown, sans le titre de la section (ajouté par la factory)." }) }),
-    execute: async (a) => {
+    execute: (a) => locked(async () => {
       const sec = sections(m).find((s) => s.id === a.section)!;
+      if (host.state().manualDocs?.includes(relative(m.root, sectionFile(m, sec.id))))
+        return fail("Section corrigée par l’humain. Conserve sa version et propose tes changements dans la conversation.");
       mkdirSync(conceptionDir(m), { recursive: true });
       writeFileSync(sectionFile(m, sec.id), `# ${sec.titre}\n\n${a.contenu.trim()}\n`);
       const left = sectionStatus(m).filter((x) => !x.done).map((x) => x.id);
       host.event("conception", "info", `concepteur : section « ${sec.titre} » écrite`);
       return text(`Section « ${sec.titre} » enregistrée (${a.contenu.length} caractères).${left.length ? ` Restent : ${left.join(", ")}.` : " Toutes les sections sont écrites."}`);
-    },
+    }),
   });
 
   const jalons = defineTool({
@@ -379,17 +384,17 @@ export function conceptionTools(host: ConceptionHost) {
     name: "soumettre_conception",
     description: "Soumet la conception à l'humain pour approbation. Refusé par la factory s'il manque quelque chose (la liste te revient). Ton tour s'arrête.",
     parameters: obj({ resume: str({ description: "Le projet en 5 lignes, et les décisions que tu as prises seul (à valider par l'humain)." }) }),
-    execute: async (a) => {
+    execute: (a) => locked(async () => {
       const problems = conceptionProblems(m, host.state());
       if (problems.length) return fail(`Conception pas encore complète :\n- ${problems.join("\n- ")}`);
-      writeFileSync(join(conceptionDir(m), "00-resume.md"), `# Résumé\n\n${a.resume.trim()}\n`);
+      if (!host.state().manualDocs?.includes("docs/conception/00-resume.md")) writeFileSync(join(conceptionDir(m), "00-resume.md"), `# Résumé\n\n${a.resume.trim()}\n`);
       await host.save((s) => {
         s.phase = "validation_conception";
         s.submittedAt = Date.now();
       });
       host.event("conception", "ok", "conception soumise : en attente d'approbation humaine");
       return { ...text("Conception soumise à l'humain. Attends sa décision."), control: { terminate: true } };
-    },
+    }),
   });
 
   return [poser, demanderAssets, ecrire, jalons, etat, soumettre];

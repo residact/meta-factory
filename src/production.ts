@@ -1,3 +1,4 @@
+import { applyDesign, designView, planDesign, detachAssets, DesignConflict, type DesignChange } from "./design.ts";
 import { createAgentKit } from "./agent-kit.ts";
 import { readinessProblems, type ToolHost } from "./tools.ts";
 import type { ConceptionHost } from "./conception.ts";
@@ -76,6 +77,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     return {
       m: this.m,
       state: () => this.project,
+      withDesignLock: fn => this.mainLock.lock(fn),
       save: (mut) => this.saveProject(mut),
       event: (k, l, msg) => this.event(null, k, l, msg),
     };
@@ -841,6 +843,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
       phase: s.phase,
       conversationId: s.conceptionConversationId,
       sections: sectionStatus(this.m),
+      design: designView(this.m),
       jalons: this.m.tickets.milestones,
       questions: s.questions,
       assets: s.assets,
@@ -860,6 +863,20 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
 
   protected requirePhase(...ok: Phase[]) {
     if (!ok.includes(this.phase)) throw new Error(`Impossible en phase « ${this.phase} ».`);
+  }
+
+  async updateDesign(cycle:number, changes:DesignChange[]) {
+    await this.mainLock.lock(async () => {
+      if (cycle !== this.cycle) throw new DesignConflict("Le cycle a changé. Recharge la conception.");
+      const plan = planDesign(this.m,changes);
+      await applyDesign(this.m,this.git,plan);
+      await this.saveProject(s => {
+        s.manualDocs = [...new Set([...(s.manualDocs ?? []), ...plan.edited])];
+        detachAssets(s,plan.removed);
+      });
+      this.event(null,"conception","ok", `${changes.length} modification(s) validée(s) par l’humain`);
+    });
+    return this.conceptionView();
   }
 
   async answerQuestions(answers: Record<string, unknown>) {
@@ -916,9 +933,13 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
 
   async answerAssets(decisions: { id: string; decision: AssetRequest["decision"]; fichiers?: string[]; note?: string | null }[]) {
     this.requirePhase("conception", "validation_conception");
+    const supplied = new Set(designView(this.m).supplied.map(f=>f.path));
     for (const d of decisions) {
       const a = this.project.assets.find((x) => x.id === d.id);
       if (!a) throw new Error(`Asset inconnu : ${d.id}`);
+      if (d.fichiers && (!Array.isArray(d.fichiers) || d.fichiers.some(path =>
+        !supplied.has(path) && !a.fichiers.includes(path))))
+        throw new Error("Un fichier fourni n’est plus disponible.");
       if (d.decision === "fichier" && !(d.fichiers ?? a.fichiers).length) throw new Error(`${d.id} : envoie d'abord le fichier.`);
     }
     await this.saveProject((s) => {
@@ -1067,6 +1088,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     await this.saveProject((s) => {
       s.phase = "conception";
       s.cycle = n;
+      s.manualDocs = [];
       s.cycleStartedAt = now;
       s.lockedMilestones = locked;
       s.cycleMilestones = this.m.tickets.milestones.map((x) => x.id);
@@ -1136,24 +1158,32 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
   }
 
   /** Approbation humaine : la conception est commitée, puis le ticket d'architecture est créé (il passe en premier). */
-  async approveConception(note: string | null) {
-    this.requirePhase("validation_conception");
-    await this.mainLock.lock(() =>
-      this.git.commitPaths(["docs", basename(this.m.file), "assets_utilisateur"], `Conception${this.cycle > 1 ? ` (cycle ${this.cycle})` : ""} approuvée${note ? ` : ${note}` : ""}`),
-    );
-    const t = this.createArchitecture(note);
-    await this.saveProject((s) => {
-      s.phase = "architecture";
-      s.approvedAt = Date.now();
-      s.architectureTicket = t.id;
-      const c = s.cycles?.find((x) => x.n === (s.cycle ?? 1));
-      if (c) {
-        c.approvedAt = s.approvedAt;
-        c.architectureTicket = t.id;
-      }
+  async approveConception(note: string | null, revision?:string) {
+    await this.mainLock.lock(async () => {
+      this.requirePhase("validation_conception");
+      if (revision !== undefined && revision !== designView(this.m).revision)
+        throw new DesignConflict("La conception a changé. Relis-la avant de confirmer.");
+      if (this.project.assets.some(a=>a.obligatoire && !a.decision))
+        throw new Error("Réponds aux demandes obligatoires avant de valider la conception.");
+      await this.git.commitPaths(["docs", basename(this.m.file), "assets_utilisateur"],
+        `Conception${this.cycle > 1 ? ` (cycle ${this.cycle})` : ""} approuvée`);
+      const design = designView(this.m);
+      const handoff = [note, ...(this.project.manualDocs ?? []).map(path => "Relis la correction humaine dans " + path),
+        ...design.supplied.filter(a => a.note).map(a => a.path + " — " + a.note)].filter(Boolean).join("\n");
+      const t = this.createArchitecture(handoff.slice(0,8000) || null);
+      await this.saveProject((s) => {
+        s.phase = "architecture";
+        s.approvedAt = Date.now();
+        s.architectureTicket = t.id;
+        const c = s.cycles?.find((x) => x.n === (s.cycle ?? 1));
+        if (c) {
+          c.approvedAt = s.approvedAt;
+          c.architectureTicket = t.id;
+        }
+      });
+      await this.git.commitTickets(`tickets : ${t.id} architecture`);
+      this.event(t.id, "conception", "ok", `conception approuvée : ${t.id} (architecture) lancé en premier`);
     });
-    await this.git.commitTickets(`tickets : ${t.id} architecture`);
-    this.event(t.id, "conception", "ok", `conception approuvée : ${t.id} (architecture) lancé en premier`);
   }
 
   /** L'architecture fusionnée : la production commence, le pilote planifie le premier jalon. */

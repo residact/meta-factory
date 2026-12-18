@@ -21,7 +21,8 @@ export const api = {
   conceptionAnswers: (answers) => req("POST", "/api/conception/answers", { answers }),
   conceptionAssets: (decisions) => req("POST", "/api/conception/assets", { decisions }),
   conceptionMessage: (text, images = []) => req("POST", "/api/conception/message", images.length ? { text, images } : { text }),
-  approveConception: (note) => req("POST", "/api/conception/approve", note ? { note } : {}),
+  updateDesign: (project, cycle, changes) => req("PATCH", "/api/conception/design", {project, cycle, changes}),
+  approveConception: (note, revision) => req("POST", "/api/conception/approve", {note,revision}),
   rejectConception: (note) => req("POST", "/api/conception/reject", { note }),
   /** Ouvre un nouveau cycle de conception (seulement en production). */
   continueConception: (intent) => req("POST", "/api/conception/continue", { intent }),
@@ -41,10 +42,10 @@ export const api = {
   metrics: () => req("GET", "/api/metrics"),
   /** Envoie un fichier brut (corps = le fichier) ; renvoie { path } relatif au dépôt du projet. */
   /** kind : « asset » (fichier du projet, commité) ou « piece » (pièce jointe de retour, hors git). */
-  upload: async (file, kind = "asset") => {
+  upload: async (file, kind = "asset", project = "") => {
     let res;
     try {
-      res = await fetch(`/api/conception/upload?name=${enc(file.name)}&kind=${kind}`, {
+      res = await fetch(`/api/conception/upload?name=${enc(file.name)}&kind=${kind}&project=${enc(project)}`, {
         method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file,
       });
     } catch {

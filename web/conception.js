@@ -1,3 +1,4 @@
+import { designWorkspace } from "./design-workspace.js";
 // Vue Conception : entretien avec le concepteur (conversation, formulaires de questions, demandes d'assets),
 // document de conception (sections, jalons, ce qui manque), validation humaine.
 import { api, store, fileUrl, isMissingRoute, RESTART_HINT } from "./api.js";
@@ -126,9 +127,6 @@ export function mountConception(root) {
   const aDraft = new Map();         // id → { decision, fichiers, note } (assets touchés par l'humain)
   let uploading = 0;
   let conv = null, convId;
-  let selected = null;               // section affichée
-  const sectionCache = new Map();    // path → { chars, text }
-
   const head = h("div.toolbar.cc-toolbar");
   const frise = h("nav.cy-frise");
   const sheetBox = h("div.cc-sheet");
@@ -137,10 +135,9 @@ export function mountConception(root) {
   const assetsBox = h("div.cc-block");
   const convBox = h("div.cc-conv");
   const composer = h("div.composer.cc-composer");
-  const docBox = h("div.cc-doc-inner");
-  root.append(h("div.conception-wrap", frise, h("div.conception",
-    h("div.cc-main", head, h("div.cc-scroll", sheetBox, banner, questionsBox, assetsBox, convBox, composer)),
-    h("aside.cc-doc", docBox))));
+  const milestones = h("div.dsg-page");
+  const chat = h("div.cc-main", h("div.cc-scroll", sheetBox, questionsBox, assetsBox, convBox, composer));
+  const workspace = designWorkspace(root, { frise, head, chat, banner, milestones, hasAnswers: () => aDraft.size > 0 || uploading > 0 });
 
   const cv = () => store.state.conception;
   const phase = () => cv()?.phase ?? store.phase;
@@ -165,14 +162,15 @@ export function mountConception(root) {
     const live = !!cy?.courant && IN_DESIGN.includes(c.phase);
     zone("frise", [list, selN, store.phase], () => renderFrise(list, cy, selN));
     zone("sheet", [cy, live, store.state.milestones, c.jalons, c.rejections?.length], () => fill(sheetBox, live ? null : cycleSheet(c, cy)));
-    for (const el of [banner, questionsBox, assetsBox]) el.hidden = !live;
+    for (const el of [questionsBox, assetsBox]) el.hidden = !live;
     convBox.hidden = composer.hidden = !cy?.courant;
     zone("head", [store.state.project?.name, c.phase, c.cycle, cy?.n, live], () => renderHead(cy, live));
     zone("banner", [c.phase, c.rejections, c.submittedAt, c.approvedAt, c.architectureTicket, c.cycle, c.cycles], renderBanner);
     zone("questions", [c.phase, c.questions?.askedAt ?? null], renderQuestions);
-    zone("assets", [c.phase, c.assets], () => renderAssets());
+    zone("assets", [c.phase, c.assets, c.design?.supplied], () => renderAssets());
     zone("composer", [editable(), c.phase], renderComposer);
-    zone("doc", [c.phase, c.sections, c.jalons, c.problemes, c.references, c.fichiers, c.lockedMilestones, c.cycle, store.state.milestones], renderDoc);
+    zone("jalons", [c.phase,c.jalons,c.lockedMilestones,c.cycle,store.state.milestones,cy?.n], () => fill(milestones,jalonsBlock(c)));
+    workspace.update(!!cy?.courant);
     if (c.conversationId !== convId) mountConv(c.conversationId);
   }
 
@@ -187,7 +185,7 @@ export function mountConception(root) {
       h("span.muted", live
         ? cyc > 1 ? "Le concepteur prépare la suite du projet ; la production continue sur les jalons ouverts."
           : "Le concepteur t'interroge et écrit le document de conception section par section."
-        : cy && !cy.courant ? "Cycle passé : consultation seule." : "Conception approuvée : consultation seule."),
+        : cy && !cy.courant ? "Cycle passé : consultation seule." : "Les corrections validées s’appliqueront aux prochaines tâches."),
       h("span.spacer"),
       prod ? h("button.btn.primary", { type: "button", onclick: openContinueModal, title: "Ouvrir un nouveau cycle de conception ; la production continue" },
         icon("plus", 14), `Nouveau cycle (${cyc + 1})`) : null);
@@ -278,11 +276,13 @@ export function mountConception(root) {
       async function decide(kind) {
         const text = note.value.trim();
         if (kind === "reject" && !text) { toast("Pour refuser, dis ce qui ne va pas dans la note.", "error"); note.focus(); return; }
+        if (kind === "approve" && !await workspace.beforeApproval()) return;
+        const revision = cv().design?.revision;
         if (kind === "approve" && !(await confirmBox("Approuver la conception",
           "La conception est commitée et le ticket d'architecture est créé : la factory passe à l'architecture.", "Approuver", "primary"))) return;
         approve.disabled = reject.disabled = true;
         try {
-          const view = kind === "approve" ? await api.approveConception(text) : await api.rejectConception(text);
+          const view = kind === "approve" ? await api.approveConception(text, revision) : await api.rejectConception(text);
           toast(kind === "approve" ? "Conception approuvée : place à l'architecture" : "Conception refusée : la note part au concepteur", "ok");
           store.putConception(view);
         } catch (e) {
@@ -293,7 +293,7 @@ export function mountConception(root) {
       fill(banner, cycleNote(c), h("section.cc-approval",
         h("div.cc-approval-head", h("strong", "La conception est prête à être relue"),
           c.submittedAt ? h("span.muted.small", `soumise le ${fmtDateTime(c.submittedAt)}`) : null),
-        h("p.muted", "Relis les sections du document à droite, puis approuve-la ou refuse-la avec une note. Écrire au concepteur la repasse aussi en conception."),
+        h("p.muted", "Relis les documents et les fichiers fournis, puis approuve-la ou refuse-la avec une note. Écrire au concepteur la repasse aussi en conception."),
         note,
         h("div.cc-actions", approve, reject),
         rejectionsList(c)));
@@ -491,6 +491,10 @@ export function mountConception(root) {
       drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
       drop.addEventListener("dragleave", () => drop.classList.remove("over"));
       drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); uploadFiles(e.dataTransfer.files); });
+      const available = (cv().design?.supplied ?? []).filter(f => !st.fichiers.includes(f.path));
+      if (available.length) drop = h("div", drop, h("select", {"aria-label":"Fichier déjà fourni", onchange:e=>{
+        if (e.target.value) { touch(a).fichiers.push(e.target.value); rerender(); }
+      }}, h("option",{value:""},"Choisir un fichier déjà fourni…"),available.map(f=>h("option",{value:f.path},f.path.replace(/^assets_utilisateur\//,"")))));
     }
 
     async function uploadFiles(fileList) {
@@ -502,7 +506,7 @@ export function mountConception(root) {
       status.textContent = `Envoi de ${files.length} fichier(s)…`;
       for (const f of files) {
         try {
-          const { path } = await api.upload(f);
+          const { path } = await api.upload(f,"asset",store.state.project.dir);
           d.fichiers.push(path);
         } catch (e) {
           toast(`${f.name} : ${e.message}`, "error");
@@ -511,6 +515,7 @@ export function mountConception(root) {
         }
       }
       rerender();
+      try { store.putConception(await api.conception()); } catch(e) { toast(e.message,"error"); }
     }
 
     const status = h("span.muted.small");
@@ -590,41 +595,6 @@ export function mountConception(root) {
     const row = h("div.composer.cc-composer-row", att.button, att.recordButton, ta, btn);
     att.bind(row);
     fill(composer, att.thumbs, row);
-  }
-
-  /* ----- Document de conception ----- */
-
-  const viewer = h("div.cc-viewer");
-
-  function renderDoc() {
-    const c = cv();
-    const done = c.sections.filter((s) => s.done).length;
-    fill(docBox,
-      h("section.cc-doc-block",
-        h("div.section-head", h("h3", "Document de conception"), h("span.spacer"), h("span.muted.small", `${done} / ${c.sections.length} sections`)),
-        h("div.ms-bar", h("div.ms-fill", { style: { width: (c.sections.length ? Math.round((done / c.sections.length) * 100) : 0) + "%" } })),
-        h("ul.cc-sections", c.sections.map((s) => h("li",
-          h("button.cc-section" + (selected === s.id ? ".active" : ""), { type: "button", onclick: () => select(s.id) },
-            h("span.cc-dot." + (s.done ? "done" : s.chars ? "partial" : "missing"), { title: s.done ? "écrite" : s.chars ? "trop courte" : "pas écrite" }),
-            h("span.cc-section-title", s.titre),
-            h("span.muted.small.mono", s.chars ? `${nf.format(s.chars)} car.` : "—"))))),
-        viewer),
-      c.phase === "conception" ? h("section.cc-doc-block",
-        h("h3", "Ce qui manque"),
-        c.problemes.length
-          ? h("ul.cc-problems", c.problemes.map((p) => h("li", p)))
-          : h("div.muted.small", "Rien : le concepteur peut soumettre la conception.")) : null,
-      jalonsBlock(c),
-      h("section.cc-doc-block",
-        h("h3", "Documents de référence ", h("span.muted", String(c.references.length))),
-        c.references.length ? h("ul.cc-links", c.references.map((f) => {
-          const p = under("docs/reference", f);
-          return h("li", h("a.mono.small", { href: fileUrl(p), target: "_blank", rel: "noopener noreferrer" }, f));
-        })) : h("div.muted.small", "Aucun document de référence.")),
-      h("section.cc-doc-block",
-        h("h3", "Fichiers fournis ", h("span.muted", String(c.fichiers.length))),
-        c.fichiers.length ? filesList(c.fichiers.map((f) => under("assets_utilisateur", f)), null) : h("div.muted.small", "Aucun fichier envoyé.")));
-    renderViewer();
   }
 
   function jalonsBlock(c) {
@@ -770,33 +740,9 @@ export function mountConception(root) {
     });
   }
 
-  function select(id) {
-    selected = selected === id ? null : id;
-    renderDoc();
-  }
-
-  async function renderViewer() {
-    const s = cv().sections.find((x) => x.id === selected);
-    if (!s) { clear(viewer); viewer.hidden = true; return; }
-    viewer.hidden = false;
-    const top = h("div.cc-viewer-head", h("strong", s.titre), h("span.mono.muted.small", s.path), h("span.spacer"),
-      h("button.btn.ghost.small", { type: "button", onclick: () => select(s.id) }, "Fermer"));
-    if (!s.chars) { fill(viewer, top, h("div.empty", "Section pas encore écrite.")); return; }
-    const cached = sectionCache.get(s.path);
-    if (cached && cached.chars === s.chars) { fill(viewer, top, md(cached.text, "cc-section-md")); return; }
-    fill(viewer, top, h("div.muted", "Chargement…"));
-    try {
-      const text = await api.fileText(s.path);
-      sectionCache.set(s.path, { chars: s.chars, text });
-      if (selected === s.id) fill(viewer, top, md(text, "cc-section-md"));
-    } catch (e) {
-      if (selected === s.id) fill(viewer, top, h("div.error-box", e.message));
-    }
-  }
-
   render();
   return {
     update(kind) { if (kind === "state" || kind === "cycle") render(); },
-    unmount() { concAtt?.destroy(); conv?.destroy(); },
+    unmount() { workspace.destroy(); concAtt?.destroy(); conv?.destroy(); },
   };
 }

@@ -1,3 +1,4 @@
+import { designContext } from "./design.ts";
 import { ToolCatalog, worker } from "meta-factory";
 // Les agents : un registre d'extensions commun, puis pour chaque rôle la liste EXACTE de ses outils (tirée de
 // usine.yaml) et ses consignes (fichier de prompt). Une conversation pi-durable par agent ; un ouvrier ou un relecteur
@@ -69,7 +70,7 @@ export async function createAgentKit(m: Manifest, host: ToolHost, chost: Concept
   // son rôle ni l'état de la factory, quel que soit le résumé de sa conversation.
   const tableau = defineExtension({
     name: "usine-tableau",
-    sections: [section("tableau_de_bord", (input) => host.pilotBoard?.(input.conversationId as unknown as number))],
+    sections: [section("conception_humaine", () => designContext(m, chost.state())), section("tableau_de_bord", (input) => host.pilotBoard?.(input.conversationId as unknown as number))],
   });
   // Mesure du temps d'inférence : du départ de la requête au modèle jusqu'à sa réponse finale (par tâche de génération).
   const started = new Map<string, number>();
