@@ -61,7 +61,10 @@ function mountBase(name, arg, query) {
     case "arbre": return mountTree(main);
     case "personnel": return mountStaff(main, arg);
     case "conversation": return mountConversationView(main, arg);
-    default: return mountKanban(main, { query });
+    default: return mountKanban(main, { query, queryChanged(hash) {
+      lastBaseHash = hash;
+      base.key = "tickets/?" + parseHash().query;
+    } });
   }
 }
 

@@ -1,19 +1,20 @@
 // Vue Tickets : kanban par statut, filtres, glisser-déposer.
 import { api, store } from "./api.js";
-import { h, clear, fill, toast, phaseBar, typeLabel, phaseNotice, PHASE_LABELS, IN_FACTORY } from "./ui.js";
+import { h, fill, toast, phaseBar, typeLabel, phaseNotice, PHASE_LABELS, IN_FACTORY } from "./ui.js";
 import { openNewTicket } from "./ticketform.js";
 import { icon } from "./icons.js";
 import { cycleTicketIds, cycleFilterNote, selectedCycle } from "./cycles.js";
 
 const finishedAt = (t) => (t.run?.status === "ok" && t.run.endedAt) || Date.parse(t.updated || t.created || "") || 0;
 
-export function mountKanban(root, { query }) {
+export function mountKanban(root, { query, queryChanged = () => {} }) {
   const cfg = store.config;
-  const f = { m: query.get("m") || "", t: query.get("t") || "", l: query.get("l") || "", q: query.get("q") || "" };
-  let dragging = null, pending = false, lastSig = "", labelSig = "";
+  const f = { m: query.get("m") || "", t: query.get("t") || "", l: query.get("l") || "", q: query.get("q") || "", status: query.get("status") || "" };
+  let dragging = null, pending = false, labelSig = null;
   const optimistic = new Map(); // id -> statut en cours d'enregistrement
   const statusOf = (t) => optimistic.get(t.id) ?? t.status;
 
+  if (!cfg.statuses.some(s => s.id === f.status)) f.status = "";
   const board = h("div.board");
   const count = h("span.muted.count");
   const labelSel = h("select", { title: "Label", onchange: (e) => setF("l", e.target.value) });
@@ -24,6 +25,7 @@ export function mountKanban(root, { query }) {
   const toolbar = h("div.toolbar",
     h("h2", { style: { marginRight: "6px" } }, "Tickets"),
     h("div.filters",
+      select("Statut", "status", [["", "Tous les statuts"], ...cfg.statuses.map(s => [s.id, s.label])]),
       select("Jalon", "m", [["", "Tous les jalons"], ...cfg.milestones.map((m) => [m.id, `${m.id} · ${m.title}`])]),
       select("Type", "t", [["", "Tous les types"], ...cfg.types.map((t) => [t.id, t.label])]),
       labelSel,
@@ -56,7 +58,9 @@ export function mountKanban(root, { query }) {
     const p = new URLSearchParams();
     for (const [key, val] of Object.entries(f)) if (val) p.set(key, val);
     const qs = p.toString();
-    history.replaceState(null, "", "#/tickets" + (qs ? "?" + qs : ""));
+    const hash = "#/tickets" + (qs ? "?" + qs : "");
+    history.replaceState(null, "", hash);
+    queryChanged(hash);
     renderNotice();
     render(true);
   }
@@ -72,12 +76,13 @@ export function mountKanban(root, { query }) {
   }
 
   function matches(t) {
+    if (f.status && statusOf(t) !== f.status) return false;
     if (cycleIds && !cycleIds.has(t.id)) return false;
     if (f.m && t.milestone !== f.m) return false;
     if (f.t && t.type !== f.t) return false;
     if (f.l && !t.labels.includes(f.l)) return false;
     if (f.q) {
-      const q = f.q.toLowerCase();
+      const q = f.q.trim().toLowerCase();
       const hay = `${t.id} ${t.title} ${t.labels.join(" ")} ${t.body}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -87,21 +92,32 @@ export function mountKanban(root, { query }) {
   function render(force = false) {
     if (dragging) { pending = true; return; }
     refreshLabels();
-    const tickets = store.state.tickets.filter(matches);
-    const sig = JSON.stringify([cycleSig]) + JSON.stringify(tickets.map((t) => [t.id, t.title, statusOf(t), t.type, t.priority, t.milestone, t.labels, t.assignee, t.blockedBy, t.updated,
-      t.run && [t.run.id, t.run.phase, t.run.status, t.run.error, t.run.paused, t.run.endedAt]]));
-    if (!force && sig === lastSig) return;
-    lastSig = sig;
+    const exact = f.q.trim().toLowerCase();
+    const filtered = store.state.tickets.filter(matches);
+    // Un identifiant exact ouvre directement la bonne colonne, même si d’autres tickets le citent.
+    const target = exact && filtered.find(t => t.id.toLowerCase() === exact);
+    const tickets = target ? [target] : filtered;
     count.textContent = `${tickets.length} ticket${tickets.length > 1 ? "s" : ""}`;
 
-    const scrolls = [...board.querySelectorAll(".col-body")].map((c) => c.scrollTop);
+    const columns = new Map([...board.children].map(c => [c.dataset.status, c]));
     const boardScroll = board.scrollLeft;
-    clear(board);
-    cfg.statuses.forEach((s, i) => {
+    board.classList.toggle("single", !!f.status);
+    cfg.statuses.forEach((s) => {
       const items = tickets.filter((t) => statusOf(t) === s.id)
         .sort((a, b) => s.id === "termine"
           ? finishedAt(b) - finishedAt(a) || b.id.localeCompare(a.id, "fr", { numeric: true })
           : a.priority - b.priority || a.id.localeCompare(b.id));
+      const previous = columns.get(s.id);
+      const hidden = f.status ? f.status !== s.id : !!f.q && !items.length;
+      // Une mise à jour dans une autre colonne ne doit pas détacher la carte sous le pointeur.
+      const columnSig = JSON.stringify([hidden, items.map(t => [
+        t.id, t.title, t.type, t.priority, t.milestone, t.labels, t.assignee, t.blockedBy, t.updated,
+        t.run?.id, t.run?.phase, t.run?.status, t.run?.error, t.run?.paused, t.run?.attempt, optimistic.has(t.id),
+      ])]);
+      if (previous?.ticketSignature === columnSig) {
+        if (force) previous.querySelector(".col-body").scrollTop = 0;
+        return;
+      }
       const body = h("div.col-body", items.map(card));
       const col = h("section.col", { dataset: { status: s.id }, style: { "--c": s.color } },
         h("header.col-head", h("span.col-dot"), h("span.col-title", s.label), h("span.col-count", String(items.length))),
@@ -109,19 +125,24 @@ export function mountKanban(root, { query }) {
       col.addEventListener("dragover", (e) => { if (!dragging) return; e.preventDefault(); col.classList.add("over"); });
       col.addEventListener("dragleave", (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove("over"); });
       col.addEventListener("drop", (e) => { e.preventDefault(); col.classList.remove("over"); onDrop(e, s.id); });
-      board.append(col);
-      if (scrolls[i]) body.scrollTop = scrolls[i];
+      col.ticketSignature = columnSig;
+      col.hidden = hidden;
+      const y = previous?.querySelector(".col-body").scrollTop ?? 0;
+      if (previous) previous.replaceWith(col); else board.append(col);
+      body.scrollTop = force ? 0 : y;
     });
-    board.scrollLeft = boardScroll;
+    const empty = board.querySelector(".empty");
+    if (tickets.length || !f.q) empty?.remove();
+    else if (!empty) board.append(h("div.empty","Aucun ticket trouvé"));
+    board.scrollLeft = force ? 0 : boardScroll;
   }
 
   function card(t) {
     const active = t.run && t.run.status === "running";
     const failed = t.run && t.run.status === "ko" && t.status === "bloque";
-    const el = h("article.card" + (IN_FACTORY.includes(t.status) ? ".infactory" : "") + (optimistic.has(t.id) ? ".saving" : ""), {
-      draggable: "true", dataset: { id: t.id }, tabindex: "0",
-      onclick: () => { location.hash = "#/ticket/" + t.id; },
-      onkeydown: (e) => { if (e.key === "Enter") location.hash = "#/ticket/" + t.id; },
+    const el = h("a.card" + (IN_FACTORY.includes(t.status) ? ".infactory" : "") + (optimistic.has(t.id) ? ".saving" : ""), {
+      href: "#/ticket/" + encodeURIComponent(t.id), draggable: "false", dataset: { id: t.id },
+      onkeydown: (e) => { if (e.key === " ") { e.preventDefault(); el.click(); } },
       ondragstart: (e) => {
         dragging = t.id;
         e.dataTransfer.setData("text/plain", t.id);
@@ -136,6 +157,7 @@ export function mountKanban(root, { query }) {
       },
     },
       h("div.card-head",
+        h("span.card-grip", { draggable: "true", title: "Déplacer le ticket", onclick: e => e.preventDefault() }, icon("move", 14)),
         h("span.tid", t.id),
         h("span.pill.type", { dataset: { type: t.type } }, typeLabel(cfg, t.type)),
         h("span.spacer"),

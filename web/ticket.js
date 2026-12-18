@@ -58,7 +58,7 @@ export function mountTicket(root, id, onClose) {
   const busyIn = (el) => el.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
 
   function render() {
-    renderHead();
+    if (!busyIn(head)) renderHead();
     if (!busyIn(fields)) renderFields();
     renderActions();
     renderSheet();
@@ -88,10 +88,10 @@ export function mountTicket(root, id, onClose) {
         h("span.spacer"),
         h("span.muted.small", `${t.path} · modifié ${fmtAgo(t.updated)}`),
         closeBtn()),
-      h("input.title-input", {
+      h("textarea.title-input", { rows: 1,
         value: t.title, disabled: locked(t), title: "Titre",
-        onchange: (e) => patch({ title: e.target.value.trim() }),
-        onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); },
+        onchange: (e) => patch({ title: e.target.value.replace(/[\r\n]+/g, " ").trim() }),
+        onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } },
       }));
   }
 

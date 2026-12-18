@@ -719,3 +719,79 @@ mark { background: #ff89973a; color: var(--text); border-radius: 2px; padding: 0
 }
 .dsg-nav[hidden] {display:none!important}
 .dsg-nav [data-key=status] small {background:var(--accent);color:var(--panel);font-weight:bold}
+
+/* Tickets : limiter la largeur des cartes, même pour les journaux sans espaces. */
+#tabs {min-width:0; overflow-x:auto; scrollbar-width:thin}
+#tabs a {flex:none}
+.kanban-view,.kanban-view .filters,.board .col,.board .col-body {min-width:0}
+.kanban-view .filters {flex:1}
+.kanban-view .filters select {flex:1 1 124px;min-width:0}
+.kanban-view .search {flex:2 1 180px;min-width:0}
+.kanban-view .toolbar>.spacer {display:none}
+.board {scroll-snap-type:x proximity;scroll-padding-inline:20px}
+.board .col {flex-basis:clamp(258px,calc((100% - 36px)/4),350px);scroll-snap-align:start}
+.board .col[hidden] {display:none}
+.board.single .col {flex:1}
+.board.single .col-body {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));align-content:start;align-items:start}
+.board .card {display:block;flex:none;min-width:0;color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.card-grip {display:inline-flex;align-items:center;color:var(--muted);cursor:grab;padding:5px;margin:-5px}
+.card-grip svg {pointer-events:none}
+.card-grip:hover {color:var(--accent)}
+.card-head .pill,.card-meta .tag {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.board .card-error {display:-webkit-box;white-space:normal;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.ticket-panel {min-width:0;overflow-wrap:anywhere}
+.ticket-panel .tp-title-row {flex-wrap:wrap}
+.ticket-panel .tp-title-row>.muted {min-width:0;flex:0 1 auto}
+.ticket-panel .tp-scroll :is(pre,table,.subtabs) {overflow-x:auto;max-width:100%}
+.ticket-panel table {display:block}
+.ticket-panel .tp-section img {max-width:100%}
+@media(max-width:1150px){
+  .board .col {flex-basis:calc((100% - 24px)/3)}
+  .kanban-view .toolbar {gap:8px;padding:10px 14px}
+  .kanban-view .filters {order:4;flex:1 0 100%}
+  .kanban-view .count {margin-right:auto}
+}
+@media(max-width:850px){
+  .board .col {flex-basis:calc((100% - 12px)/2)}
+  .kanban-view .filters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .kanban-view .filters select,.kanban-view .search {width:100%;max-width:none}
+  .kanban-view .search {grid-column:1/-1}
+  #topbar {padding-inline:8px;gap:6px}
+  #topbar .brand span+span,#conn .txt {display:none}
+}
+@media(max-width:600px){
+  :root {--topbar-h:88px}
+  #topbar {flex-wrap:wrap;row-gap:0}
+  #tabs {order:10;flex:0 0 100%;height:40px;margin:0}
+  #tabs a {min-width:42px;justify-content:center}
+  #project-switch {min-width:0;flex:1}
+  .pswitch-btn {max-width:100%}
+  .pswitch-menu,.cypick-menu {position:fixed;left:8px;right:8px;top:44px;width:auto;max-width:none}
+  .kanban-view .toolbar {padding:8px;gap:6px}
+  .kanban-view .filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .kanban-view .filters :is(select,input) {min-height:36px}
+  .board {padding:0 8px 8px;scroll-padding-inline:8px;scroll-snap-type:x mandatory}
+  .board .col {flex-basis:100%}
+  .board .col-body {padding:8px}
+  .card-grip {display:none}
+  .tp-head,.tp-scroll {padding:10px 12px}
+  .tp-title-row>.muted {order:5;flex-basis:100%;font-size:11px}
+  .tp-title-row {gap:6px}
+  .ticket-panel .grid2 {grid-template-columns:minmax(0,1fr)}
+  .ticket-panel :is(.comment-form,.section-head,.run-line,.radios) {flex-wrap:wrap}
+  .ticket-panel :is(.btn,.field select,.field input,.comment-form>*) {max-width:100%;min-width:0}
+  .ticket-panel .btn {white-space:normal}
+  .ticket-panel ul.timeline li {grid-template-columns:55px 10px minmax(0,1fr)}
+  .ticket-panel .title-input {font-size:16px}
+}
+@media(max-height:520px){
+  .kanban-view {overflow-y:auto}
+  .kanban-view .board {min-height:260px}
+}
+.ticket-panel .title-input {field-sizing:content;min-height:2em;max-height:14vh;resize:none;line-height:1.35}
+@media(max-width:600px){
+  #tabs {overflow-y:hidden;scrollbar-width:none}
+  #topbar>.spacer,#project-switch .pswitch-btn>:not(.pswitch-name),#project-switch .pswitch-btn::before {display:none}
+  #project-switch .pswitch-btn {padding:6px 8px}
+  .board:not(.single):has(.card) .col:not(:has(.card)) {display:none}
+}
