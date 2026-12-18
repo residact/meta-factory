@@ -22,7 +22,8 @@ export function mountTicket(root, id, onClose) {
   let sheet = null;
   const tabBar = h("nav.subtabs");
   const tabBody = h("div.tp-tabbody");
-  const commentBox = commentForm();
+  const ticketAtt = imageAttacher("ticket", { recordLabel: "" });
+  const commentBox = commentForm(ticketAtt);
   const scroller = h("div.tp-scroll",
     fields, actions,
     sheetBox,
@@ -339,11 +340,7 @@ export function mountTicket(root, id, onClose) {
 
   /* ---------- Commentaire ---------- */
 
-  let ticketAtt = null;
-  function commentForm() {
-    ticketAtt?.destroy();
-    const att = imageAttacher("ticket", { recordLabel: "" });
-    ticketAtt = att;
+  function commentForm(att) {
     const ta = h("textarea", { rows: "2", placeholder: "Commentaire pour le pilote (consigne, précision, priorité… Images/vidéos : 📎, 🎥, glisser-déposer ou Ctrl+V)" });
     const send = async () => {
       const text = ta.value.trim();
