@@ -1,10 +1,13 @@
+import type { ProviderConfig } from "./providers.ts";
+
 /** Configuration minimale des services. Chaque spécialisation valide son propre manifeste. */
 export interface Manifest {
   root: string;
   usine: string;
   models: {
     endpoint: string; apiKey: string; contextWindow: number; maxTokens: number; vision: boolean;
-    roles: Record<string, { model: string; maxTokens?: number }>;
+    providers?: Record<string, ProviderConfig>;
+    roles: Record<string, { provider?: string; model: string; maxTokens?: number }>;
   };
   factory: { worktrees: string; commitTickets: boolean };
   tickets: { dir: string; prefix: string; types: { id: string }[]; milestones: { id: string }[] };

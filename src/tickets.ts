@@ -108,7 +108,7 @@ export class TicketStore extends EventEmitter {
   private mtimes = new Map<string, number>();
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly m: Pick<Manifest, "root" | "tickets">, private readonly template = "") {
+  constructor(private readonly m: Pick<Manifest, "root" | "tickets">, readonly template = "") {
     super();
     mkdirSync(m.tickets.dir, { recursive: true });
     this.scan(true);
@@ -250,4 +250,32 @@ export class TicketStore extends EventEmitter {
   blockedBy(t: Ticket): string[] {
     return t.depends.filter((d) => this.get(d)?.status !== "termine");
   }
+}
+
+export function renderBody(a: {
+  contexte: string; contrats: string; comportement: string[]; contraintes: string[]; criteres: string[];
+  tests: string[]; pieces_jointes: string[];
+}) {
+  const list = (xs: string[], prefix = "- ") => xs.map((x) => `${prefix}${x}`).join("\n");
+  return `## Contexte
+${a.contexte}
+
+## Contrats
+${a.contrats}
+
+## Comportement attendu
+${a.comportement.map((x, i) => `${i + 1}. ${x.replace(/^\s*\d+[.)]\s*/, "")}`).join("\n")}
+
+## Contraintes
+${list(a.contraintes)}
+
+## Critères d'acceptation
+${list(a.criteres, "- [ ] ")}
+
+## Tests attendus
+${list(a.tests)}
+
+## Pièces jointes
+${list(a.pieces_jointes) || "- (aucune)"}
+`;
 }

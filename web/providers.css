@@ -1,0 +1,19 @@
+.provider-panel { display:grid; gap:14px; padding:20px; min-width:0 }
+.provider-panel h3 { margin:8px 0 0 }
+.provider-row { display:grid; grid-template-columns: minmax(100px,1fr) minmax(130px,1fr) minmax(180px,2fr) minmax(100px,2fr); gap:12px; align-items:center }
+.provider-panel :is(input,select) { width:100%; min-width:0 }
+.provider-panel span { overflow-wrap:anywhere }
+.provider-status,.provider-add { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+.provider-status { border-bottom:1px solid var(--border); padding-bottom:10px }
+.provider-add { align-items:end }
+.provider-add label { display:grid; gap:6px; flex:1 1 190px }
+@media(max-width:750px) { .provider-row { grid-template-columns:1fr 1fr } }
+.provider-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:12px }
+.provider-grid .provider-status { display:flex; flex-direction:column; align-items:stretch; gap:9px; background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:16px; min-width:0 }
+.provider-title,.provider-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.provider-title { justify-content:space-between }
+.provider-actions { margin-top:auto; padding-top:6px }
+.provider-account,.provider-account form,.provider-message,.provider-custom { display:grid; gap:12px; min-width:0 }
+.provider-account input { width:100%; margin-top:8px }
+.provider-code { display:block; font-size:24px; letter-spacing:3px; text-align:center; user-select:all; padding:14px; background:var(--bg); border-radius:8px }
+.provider-tabs button[aria-pressed=true] { color:var(--text); background:var(--panel3) }

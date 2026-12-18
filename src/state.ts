@@ -92,3 +92,34 @@ export const MetricsDoc = defineDoc<Metrics>({
   checkpointWhen,
   initial: () => ({ since: Date.now(), byRole: {}, byDay: {} }),
 });
+
+import type { AutoCheckReport, MilestoneSheet } from "./fiche.ts";
+
+export type MilestoneGate = {
+  id: string; status: "a_venir" | "en_cours" | "test_humain" | "valide"; ticketId: string | null;
+  /** Scénarios de la fiche de test, écrits par le pilote (rediger_fiche_test) et vérifiés par le code. */
+  sheet?: MilestoneSheet;
+  /** Résultats bruts des pré-vérifications automatiques (tests unitaires + vidéos de gameplay). */
+  autoCheck?: AutoCheckReport;
+};
+
+export const Milestones = defineDoc<{ items: Record<string, MilestoneGate> }>({
+  kind: "usine.milestones",
+  version: 1,
+  scope: "session",
+  checkpointWhen,
+  initial: () => ({ items: {} }),
+});
+
+/** Conversations d'agents connues de l'usine, pour l'affichage (rôle, titre, ticket). */
+export type AgentInfo = { conversationId: number; role: string; title: string; ticketId: string | null };
+
+export const Agents = defineDoc<{ items: Record<string, AgentInfo> }>({
+  kind: "usine.agents",
+  version: 1,
+  scope: "session",
+  checkpointWhen,
+  initial: () => ({ items: {} }),
+});
+
+/** Mesures d'inférence par rôle (durée des requêtes au modèle et jetons), accumulées par un hook de génération. */

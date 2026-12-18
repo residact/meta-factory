@@ -1,4 +1,4 @@
-// Rendu des passages dans l'usine (runs) : phases, contrôles, périmètre, relectures, captures, diff, agents, historique.
+// Rendu des passages dans la factory (runs) : phases, contrôles, périmètre, relectures, captures, diff, agents, historique.
 import { baseApi as api } from "./client.js";
 import { h, clear, fill, det, empty, thumbs, fmtDur, fmtDateTime, fmtTime, fmtTokens, phaseBar, PHASE_LABELS, RUN_STATUS } from "./ui.js";
 
@@ -8,12 +8,12 @@ const convLink = (cid, label) => cid != null ? h("a.link", { href: `#/conversati
 export const sortRuns = (runs) => [...runs].sort((a, b) => b.attempt - a.attempt || b.startedAt - a.startedAt);
 
 export function runStatusBadge(r) {
-  if (r.status === "running" && r.paused) return h("span.badge.paused", { title: "Suspendu par la pause de l'usine : reprendra à sa phase" }, "en pause");
+  if (r.status === "running" && r.paused) return h("span.badge.paused", { title: "Suspendu par la pause de la factory : reprendra à sa phase" }, "en pause");
   return h("span.badge.run-" + r.status, RUN_STATUS[r.status] || r.status);
 }
 
 export function renderRuns(runs, openKeys) {
-  if (!runs.length) return empty("Ce ticket n'est pas encore passé dans l'usine.");
+  if (!runs.length) return empty("Ce ticket n'est pas encore passé dans la factory.");
   return h("div.runs", sortRuns(runs).map((r) => runCard(r, openKeys)));
 }
 

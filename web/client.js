@@ -1,4 +1,4 @@
-// Accès à l'API de l'usine et flux temps réel (SSE).
+// Accès à l'API de la factory et flux temps réel (SSE).
 
 export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.status = status; }
@@ -6,7 +6,7 @@ export class ApiError extends Error {
 
 /** Route absente du serveur (usine lancée avant cette version de l'interface). */
 export const isMissingRoute = (e) => e instanceof ApiError && e.status === 404 && (e.message === "Erreur 404" || /route/i.test(e.message));
-export const RESTART_HINT = "disponible après le redémarrage de l'usine";
+export const RESTART_HINT = "disponible après le redémarrage de la factory";
 
 export async function req(method, path, body) {
   const opts = { method, headers: {} };

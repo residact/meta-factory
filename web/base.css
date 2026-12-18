@@ -151,8 +151,6 @@ input[type=number] { font-family: var(--mono); }
 .conn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
 .conn.on .dot { background: var(--accent); box-shadow: 0 0 8px #ff8997aa; }
 .conn.off .dot { animation: pulse 1s infinite; }
-#play-btn { padding: 6px 14px; }
-#play-btn .ico { color: var(--accent); fill: var(--accent); }
 
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 main.view-usine, main.view-personnel, main.view-accueil { overflow: auto; }
