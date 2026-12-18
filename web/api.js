@@ -5,6 +5,10 @@ const enc = encodeURIComponent;
 export const api = {
   ...baseApi,
   conversation: (cid) => req("GET", `/api/conversations/${enc(cid)}`),
+  research: () => req("GET", "/api/research"),
+  decide: (id, accept) => req("POST", "/api/research/" + enc(id), { accept }),
+  doctor: () => req("GET", "/api/doctor"),
+  doctorMessage: (text) => req("POST", "/api/doctor/message", { text }),
   pilotMessage: (text, images = []) => req("POST", "/api/pilot/message", images.length ? { text, images } : { text }),
   pilotReset: () => req("POST", "/api/pilot/reset", {}),
   factory: (action) => req("POST", `/api/factory/${enc(action)}`),

@@ -12,6 +12,7 @@ const THINKING = [
   ["medium", "med", "Moyenne"], ["high", "high", "Élevée"], ["xhigh", "xhigh", "Très élevée"],
 ];
 const defaults = {
+  doctor: { label: "Factory Doctor", desc: "Analyse les tickets et propose des améliorations sans modifier la factory.", now: true },
   pilote: { label: "Pilote", desc: "Découpe les jalons en tickets, répond à tes messages, traite les refus et les tests humains.", now: true },
   concepteur: { label: "Concepteur", desc: "Mène l'entretien de conception et écrit le document de conception, cycle après cycle.", now: true },
   ouvrier: { label: "Ouvrier", desc: "Réalise un ticket dans son worktree : code, tests, captures. Plusieurs travaillent en parallèle.", now: false },

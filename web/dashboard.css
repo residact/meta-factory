@@ -795,3 +795,41 @@ mark { background: #ff89973a; color: var(--text); border-radius: 2px; padding: 0
   #project-switch .pswitch-btn {padding:6px 8px}
   .board:not(.single):has(.card) .col:not(:has(.card)) {display:none}
 }
+/* Le tiroir occupe la largeur disponible sur les petites fenêtres. */
+@media (max-width: 850px) {
+  #drawer { width: 100%; max-width: 100vw; }
+  .ticket-panel .tp-scroll { min-width: 0; overflow-x: hidden; }
+}
+
+.web-review:not(:empty) {margin:0 12px 8px;padding:12px;background:var(--panel);border:1px solid var(--warn);border-radius:10px;overflow:auto;max-height:40vh;overflow-wrap:anywhere;flex:none}
+.web-review p {margin:8px 0}
+.pilot-view .composer textarea {min-width:0}
+.board .run-line,.ticket-panel .run-line {white-space:normal;flex-wrap:wrap}
+.board .card-head {flex-wrap:wrap}
+.ticket-panel :is(.grid2>*,.field,.tp-section,.tp-scroll) {min-width:0}
+.ticket-panel :is(input,textarea,select,video) {max-width:100%}
+/* Chaque rangée garde des colonnes lisibles et sa propre zone de cartes. */
+.board:not(.single) {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));
+  grid-auto-rows:minmax(310px,1fr);
+  overflow:auto;
+  scroll-snap-type:none;
+}
+.board:not(.single) .col {scroll-snap-align:none}
+.board.single .col {max-width:100%}
+
+/* Navigation principale en bas, indépendante des actions du projet. */
+:root { --topbar-h: 58px; --nav-h: 58px; }
+#tabs { position: relative; z-index: 31; flex: none; width: 100%; height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px)); margin: 0; padding: 0 8px env(safe-area-inset-bottom, 0px); display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; background: var(--bg2); border-top: 1px solid var(--border); scrollbar-width: thin; }
+#tabs[hidden] { display: none; }
+#tabs a { flex: 0 0 auto; justify-content: center; padding: 0 12px; min-height: 48px; }
+#tabs a .tab-label { display: inline; white-space: nowrap; }
+#tabs a::after { top: 0; bottom: auto; }
+#drawer, #drawer-backdrop { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 600px) {
+  #topbar { flex-wrap: nowrap; row-gap: normal; overflow-x: auto; }
+  #tabs { order: initial; flex: none; height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px)); scrollbar-width: thin; }
+  #tabs a { padding-inline: 10px; }
+  #cycle-pick { flex: none; }
+}

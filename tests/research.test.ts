@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { createRegistry } from "@earendil-works/pi-durable";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { openFactory } from "../src/durable.ts";
+import { Research } from "../src/research.ts";
+
+test("Doctor attend avant le réseau, Pilote attend avant la lecture, même après redémarrage", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "research-"));
+  const open = () => openFactory(dir, dir, createModels(), createRegistry());
+  let db = await open();
+  t.after(async () => { await db.close(ctx); rmSync(dir, { recursive: true, force: true }); });
+  const calls: string[] = [], messages: string[] = [];
+  const service = () => new Research(db, async (cid, _, msg) => { messages.push(cid + " " + msg); }, async query => {
+    calls.push(query);
+    return [{ title: "Test", url: "https://example.org", content: "preuve" }];
+  });
+  let web = service();
+  await web.request(1, "doctor", "outils");
+  assert.deepEqual(calls, []);
+  const response = await web.request(2, "pilote", "solution");
+  assert.doesNotMatch(response, /preuve|example/);
+  assert.deepEqual(calls, ["solution"]);
+  assert.equal(messages.length, 0);
+  await db.close(ctx);
+  db = await open();
+  web = service();
+  const [doctor, pilot] = await web.pending();
+  assert.equal(doctor.sources.length, 0);
+  assert.equal(pilot.sources[0].content, "preuve");
+  await web.decide(doctor.id, false);
+  assert.deepEqual(calls, ["solution"]);
+  await web.decide(pilot.id, true);
+  assert.match(messages[1], /^2 .*preuve/s);
+  await assert.rejects(web.decide(pilot.id, true));
+  await web.request(2, "pilote", "autre");
+  await web.decide((await web.pending())[0].id, false);
+  assert.doesNotMatch(messages[2], /preuve|example/);
+  await web.request(1, "doctor", "analyse");
+  await web.decide((await web.pending())[0].id, true);
+  assert.deepEqual(calls, ["solution", "autre", "analyse"]);
+  assert.match(messages[3], /^1 .*preuve/s);
+  assert.equal((await web.pending()).length, 0);
+});

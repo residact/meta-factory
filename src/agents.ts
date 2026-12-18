@@ -2,7 +2,7 @@ import type { CompactionSettings, Extension, Registry, ToolRegistration, Tx } fr
 import type { Skills } from "./skills.ts";
 import type { ReviewerDef, Role, Thinking } from "./config.ts";
 import type { ReviewPoint } from "./state.ts";
-export interface AgentSpec { reviewer?: ReviewerDef; type?: string }
+export interface AgentSpec { ticketId?: string; reviewer?: ReviewerDef; type?: string }
 export interface WorkerReport { fait: string; hypotheses: string[]; incertain: string[]; bloque: string | null }
 export interface Verdict { verdict: "accepte" | "correction"; points: ReviewPoint[]; resume: string }
 

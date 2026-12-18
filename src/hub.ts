@@ -111,6 +111,9 @@ export class Hub<M extends Manifest, F extends ProjectFactory> extends EventEmit
     // 1. Gabarit, avec ses variables remplies.
     mkdirSync(dir, { recursive: true });
     cpSync(join(this.opts.root, "template"), dir, { recursive: true });
+    const assistance = resolve(import.meta.dirname, "../assistance");
+    cpSync(assistance, dir, { recursive: true, force: false });
+    cpSync(join(assistance, ".agents/skills"), join(dir, ".claude/skills"), { recursive: true, force: false });
     const vars: Record<string, string> = {
       "{{NOM}}": name.replace(/"/g, "'"),
       "{{DESCRIPTION}}": (o.description ?? "").trim().replace(/"/g, "'").replace(/\n+/g, " "),

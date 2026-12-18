@@ -72,7 +72,7 @@ export const Timeline = defineDoc<{ items: TimelineEvent[] }>({
   initial: () => ({ items: [] }),
 });
 
-export type Settings = { paused: boolean; parallel: number | null; pilotConversationId: number | null; controlConversationId: number | null };
+export type Settings = { paused: boolean; parallel: number | null; pilotConversationId: number | null; doctorConversationId?: number | null; controlConversationId: number | null };
 
 export const FactorySettings = defineDoc<Settings>({
   kind: "usine.settings",

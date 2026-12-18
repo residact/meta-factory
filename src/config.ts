@@ -7,7 +7,7 @@ import YAML from "yaml";
 
 export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 export type Role = string;
-export const ROLES = ["concepteur", "pilote", "ouvrier", "relecteur"];
+export const ROLES = ["concepteur", "pilote", "ouvrier", "relecteur", "doctor"];
 
 /** maxTokens : plafond de jetons de réponse propre au rôle ; absent, celui de models.max_tokens. */
 export interface RoleModel { provider?: string; model: string; thinking: Thinking; maxTokens?: number }
@@ -96,7 +96,7 @@ export function loadManifest(file: string, usine: string, options: ManifestOptio
   const providers = readProviders(raw.models?.providers);
   const roles = need(raw.models?.roles, "models.roles");
   const roleModel = (role: Role): RoleModel => {
-    const fallback = options.fallback?.[role] ?? (role === "concepteur" ? "pilote" : undefined);
+    const fallback = options.fallback?.[role] ?? (["concepteur", "doctor"].includes(role) ? "pilote" : undefined);
     const r = roles[role] ?? (fallback ? roles[fallback] : undefined);
     need(r, `models.roles.${role}`);
     const thinking = (r.thinking ?? "medium") as Thinking;

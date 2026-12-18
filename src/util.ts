@@ -1,13 +1,19 @@
 // Petits outils partagés : lancer une commande bornée dans le temps, journaliser, formater.
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 export interface RunResult { code: number; out: string; timedOut: boolean; durationMs: number }
 
+const SPAWN_FAILED = 127; // même code que bash pour « commande introuvable »
+
 /**
  * Lance `command` dans bash, dans son propre groupe de processus (un délai dépassé tue tout le groupe).
  * La sortie (stdout + stderr mêlés) est gardée en entier en mémoire jusqu'à 4 Mo et copiée dans `logFile` si donné.
+ *
+ * Un échec de démarrage (dossier `cwd` inexistant, bash introuvable) ne lève pas : la promesse est résolue
+ * avec le code 127 et le motif dans `out`, comme si la commande avait échoué. Sans ce traitement l'événement
+ * `error` non écouté tuerait le process appelant (le serveur de la factory compris).
  */
 export function run(
   command: string,
@@ -26,13 +32,25 @@ export function run(
     });
     let out = "";
     let timedOut = false;
+    // Motif si le process n'a jamais démarré ; complété par le code de sortie à la fermeture.
+    let spawnError: string | null = null;
     const take = (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       if (out.length < 4_000_000) out += text;
       log?.write(text);
     };
+    const fail = (text: string) => {
+      if (out.length < 4_000_000) out += (out ? "\n" : "") + text;
+      log?.write(text + "\n");
+    };
     child.stdout.on("data", take);
     child.stderr.on("data", take);
+    // Écarté de la promesse (elle est résolue par `close`, qui suit toujours) mais écouté : un événement
+    // `error` sans gestionnaire lève une exception non interceptée et arrête le process.
+    child.on("error", (e) => {
+      spawnError = describeSpawnError(e, opts.cwd);
+      fail(spawnError);
+    });
     const kill = () => {
       try {
         if (child.pid) process.kill(-child.pid, "SIGKILL");
@@ -45,10 +63,25 @@ export function run(
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
       const durationMs = Date.now() - started;
-      log?.end(`\n# exit ${code}${timedOut ? " (délai dépassé)" : ""} en ${Math.round(durationMs / 1000)} s\n`);
-      resolvePromise({ code: timedOut ? 124 : (code ?? 1), out, timedOut, durationMs });
+      // Un échec de démarrage donne -2 : le motif dit vrai, le code 127 dit « cela n'a pas tourné ».
+      const final = timedOut ? 124 : spawnError ? SPAWN_FAILED : (code ?? 1);
+      log?.end(`\n# exit ${final}${timedOut ? " (délai dépassé)" : ""}${
+        spawnError ? ` — ${spawnError}` : code === -2 && !spawnError ? " (signal)" : ""
+      } en ${Math.round(durationMs / 1000)} s\n`);
+      resolvePromise({ code: final, out, timedOut, durationMs });
     });
   });
+}
+
+/**
+ * Motif lisible d'un échec de démarrage. Les deux causes possibles portent le code ENOENT : le dossier de
+ * travail qui n'existe pas, ou bash absent du PATH. Node ne dit pas laquelle (e.cwd n'existe pas), donc on
+ * vérifie le cwd : le message évite de chercher du côté du PATH quand c'est le dossier qui manque.
+ */
+function describeSpawnError(e: NodeJS.ErrnoException, cwd: string): string {
+  if (e.code !== "ENOENT") return `démarrage impossible : ${e.message}`;
+  if (!existsSync(cwd)) return `dossier de travail introuvable : ${cwd}`;
+  return `bash introuvable dans le PATH : ${process.env.PATH ?? "(vide)"}`;
 }
 
 /** Les dernières lignes utiles d'une sortie, pour un extrait lisible par un humain ou un modèle. */

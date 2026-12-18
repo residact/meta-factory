@@ -235,7 +235,7 @@ export function mountTicket(root, id, onClose) {
       ``,
       `Contexte :`,
       `- Dépôt du projet : ${dir}`,
-      `- URL de la factory : ${location.origin}`,
+      `- Avant toute commande : export USINE_URL=${location.origin}`,
       `- Ticket : ${t.id} (statut=${t.status}, type=${t.type}, tentatives=${t.attempts})`,
       `- Fichiers autorisés : ${t.files.length ? t.files.join(", ") : "(aucun)"}${errLine}`,
       ``,
@@ -245,7 +245,7 @@ export function mountTicket(root, id, onClose) {
       `   - Problème simple / localisé → délègue aux ouvriers (\`./tools/assist.sh create --assign worker ...\`) ou ajuste puis relance.`,
       `   - Problème complexe / transversal / contradiction → prends la main (\`./tools/assist.sh claim ${t.id} --agent <ton-ia>\`), corrige dans le worktree, vérifie \`./tools/check.sh\`, puis clôt avec \`./tools/assist.sh complete ${t.id} --agent <ton-ia>\`.`,
     ].join("\n");
-    const cmdText = `cd ${JSON.stringify(dir)} && ./tools/assist.sh ticket ${t.id}\n./tools/assist.sh claim ${t.id} --agent mon-ia`;
+    const cmdText = `export USINE_URL=${location.origin}\ncd ${JSON.stringify(dir)} && ./tools/assist.sh ticket ${t.id}\n./tools/assist.sh claim ${t.id} --agent mon-ia`;
     const promptTa = h("textarea.mono.ext-assist-prompt", { rows: "11", readOnly: true, value: promptText });
     const cmdTa = h("textarea.mono.ext-assist-cmd", { rows: "2", readOnly: true, value: cmdText });
     modal({

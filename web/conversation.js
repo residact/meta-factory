@@ -1,9 +1,10 @@
+import { researchPanel } from "./research.js";
 // Conversations d'agents : vue générique (#/conversation/:cid) et vue Pilote (chat).
 import { api, store, openConversationStream } from "./api.js";
 import { imageAttacher } from "./images.js";
 import { h, clear, fill, append, md, toast, det, fmtTime, fmtTokens, lightbox, confirmBox } from "./ui.js";
 
-const ROLE_LABEL = { concepteur: "Concepteur", pilote: "Pilote", ouvrier: "Ouvrier", relecteur: "Relecteur" };
+const ROLE_LABEL = { doctor: "Doctor", concepteur: "Concepteur", pilote: "Pilote", ouvrier: "Ouvrier", relecteur: "Relecteur" };
 
 function prettyArgs(args) {
   try { return JSON.stringify(JSON.parse(args), null, 2); } catch { return args || ""; }
@@ -149,6 +150,7 @@ export function mountPilot(root) {
     return {};
   }
   const conv = conversationComponent(cid, { agentLabel: "Pilote" });
+  const panel = researchPanel(cid);
   const status = h("span.pilot-status");
   const resetBtn = h("button.btn.ghost.small", { type: "button", title: "Vider le contexte du pilote : nouvelle conversation, tableau de bord et consignes conservés", onclick: resetContext }, "Vider le contexte");
 
@@ -203,14 +205,14 @@ export function mountPilot(root) {
   renderStatus();
 
   root.append(h("div.pilot-view",
-    h("div.view-head", h("h2", "Pilote"), h("span.sub", "Découpe les idées en tickets, répond aux questions, traite les refus."), h("span.spacer"), resetBtn, status),
-    conv.el,
+    h("div.view-head", h("h2", "Pilote"), h("span.sub", "Peut chercher sur le web. Valide les sources ici avant leur utilisation."), h("span.spacer"), resetBtn, status),
+    panel.el, conv.el,
     att.thumbs,
     composer,
     h("div.composer-foot", h("span", h("i.live-dot"), "Photos et vidéos partent en pièce jointe ; 📦 sur une vignette pour en faire un asset du projet."), h("span.spacer"),
       h("span", "Entrée pour envoyer · Maj+Entrée pour un saut de ligne"))));
   return {
     update(kind) { if (kind === "state") renderStatus(); },
-    unmount() { att.destroy(); conv.destroy(); },
+    unmount() { panel.destroy(); att.destroy(); conv.destroy(); },
   };
 }

@@ -6,6 +6,7 @@ import { mountConception } from "./conception.js";
 import { mountProjectSwitch, mountWelcome, onProjectSwitch, landingHash } from "./projects.js";
 import { mountDashboard } from "./dashboard.js";
 import { mountPilot, mountConversationView } from "./conversation.js";
+import { mountDoctor } from "./doctor.js";
 import { mountTicket } from "./ticket.js";
 import { mountTree } from "./arbre.js";
 import { mountStaff } from "./staff.js";
@@ -28,7 +29,7 @@ let panel = null;         // { id, view }
 let lastBaseHash = "#/tickets";
 let projectSwitch = null;
 let cyclePicker = null;
-const TABS = ["conception", "arbre", "tickets", ...plugins.tabs.map(t => t.id), "snapshots", "usine", "pilote", "personnel", "conversation", "ticket"];
+const TABS = ["conception", "arbre", "tickets", "doctor", ...plugins.tabs.map(t => t.id), "snapshots", "usine", "pilote", "personnel", "conversation", "ticket"];
 /** Onglet allumé pour une vue qui n'a pas le sien. */
 const TAB_OF = { ...Object.fromEntries(plugins.tabs.filter(t => t.parent).map(t => [t.id, t.parent])), conversation: null };
 /** Onglets de la barre du haut : [clé, libellé, icône, infobulle]. */
@@ -36,9 +37,10 @@ const NAV = [
   ["conception", "Conception", "pen", "Entretien avec le concepteur, document de conception, cycles"],
   ["arbre", "Arbre", "tree", "Vue en arbre du projet : jalons, epics, tickets"],
   ["tickets", "Tickets", "kanban", "Kanban des tickets"],
+  ["pilote", "Pilote", "chat", "Conversation avec le pilote"],
+  ["doctor", "Doctor", "activity", "Analyse des tickets et propositions"],
   ...plugins.tabs.filter(t => t.label).map(t => [t.id, t.label, t.icon ?? "box", t.title ?? t.label]),
   ["snapshots", "Snapshots", "history", "Points de sauvegarde git du projet et des tickets, rollback"],
-  ["pilote", "Pilote", "chat", "Conversation avec le pilote"],
   ["usine", "Factory", "activity", "Tableau de bord de la factory"],
   ["personnel", "Personnel", "users", "Modèles, réflexion et limites des agents"],
 ];
@@ -58,6 +60,7 @@ function mountBase(name, arg, query) {
     case "usine": return arg === "mesures" ? mountMetrics(main) : mountDashboard(main);
     case "snapshots": return mountSnapshots(main);
     case "pilote": return mountPilot(main);
+    case "doctor": return mountDoctor(main);
     case "arbre": return mountTree(main);
     case "personnel": return mountStaff(main, arg);
     case "conversation": return mountConversationView(main, arg);
@@ -123,7 +126,17 @@ function route() {
   } else closeDrawer();
 
   const active = ticketId ? (base?.name || "tickets") : name in TAB_OF ? TAB_OF[name] : name;
-  for (const a of document.querySelectorAll("#tabs a")) a.classList.toggle("active", a.dataset.tab === active);
+  for (const a of document.querySelectorAll("#tabs a")) {
+    const selected = a.dataset.tab === active;
+    a.classList.toggle("active", selected);
+    if (selected) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    if (selected) {
+      const nav = a.parentElement;
+      if (a.offsetLeft < nav.scrollLeft) nav.scrollLeft = a.offsetLeft;
+      else if (a.offsetLeft + a.offsetWidth > nav.scrollLeft + nav.clientWidth)
+        nav.scrollLeft = a.offsetLeft + a.offsetWidth - nav.clientWidth;
+    }
+  }
 }
 
 function closeDrawer() {
@@ -234,6 +247,8 @@ function renderTabCounts() {
   const st = store.state;
   const c = st?.conception;
   const counts = {
+    pilote: st?.research?.includes("pilote") ? "!" : 0,
+    doctor: st?.research?.includes("doctor") ? "!" : 0,
     tickets: st?.tickets?.filter((t) => t.status === "test_humain").length || 0,
     conception: c && (c.phase === "validation_conception" || (c.phase === "conception" && (c.questions || c.assets?.some((a) => a.decision === null)))) ? "!" : 0,
   };

@@ -16,6 +16,8 @@ import { searchUsagesInDir } from "./search.ts";
 export type { WorkerReport, Verdict } from "./agents.ts";
 /** Ce que les outils demandent à la factory. */
 export interface ToolHost {
+  ticketHistory?(id: string): string;
+  research?(cid: number, query: string): Promise<string>;
   m: Manifest;
   tickets: TicketStore;
   agentOf(conversationId: number): AgentInfo | undefined;
@@ -249,10 +251,11 @@ export function pilotTools(host: ToolHost, dirs = ["tests", "src"]) {
     description: "Lit un ticket complet (en-tête et corps).",
     parameters: obj({ id: str() }),
     replay: "safe",
-    execute: async (a) => {
+    execute: async (a, api) => {
       const t = tickets.get(a.id);
       if (!t) return fail(`Ticket inconnu : ${a.id}`);
-      return text(`${summary(t)}\nfichiers : ${t.files.join(", ") || "—"}\ncaptures : ${t.captures.join(", ") || "—"}\ntentatives : ${t.attempts}\n\n${t.body}`);
+      const history = host.agentOf(Number(api.conversationId))?.role === "doctor" ? host.ticketHistory?.(t.id) : "";
+      return text(`${summary(t)}\nfichiers : ${t.files.join(", ") || "—"}\ncaptures : ${t.captures.join(", ") || "—"}\ntentatives : ${t.attempts}\n\n${t.body}${history || ""}`);
     },
   });
 
@@ -445,5 +448,15 @@ export function pilotTools(host: ToolHost, dirs = ["tests", "src"]) {
       );
     },
   });
-  return [lister, lire, creer, modifier, commenter, demander, fiche, chercherUsages];
+  const web = defineTool({
+    name: "recherche_web",
+    description: "Recherche des solutions ou ressources publiques. Ne transmets aucune donnée privée. Attends la décision humaine.",
+    parameters: obj({ requete: str() }),
+    execute: async (a, api) => {
+      if (!host.research) return fail("Recherche indisponible");
+      try { return text(await host.research(Number(api.conversationId), a.requete)); }
+      catch (e) { return fail((e as Error).message); }
+    },
+  });
+  return [web, lister, lire, creer, modifier, commenter, demander, fiche, chercherUsages];
 }

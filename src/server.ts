@@ -4,7 +4,7 @@ import type { ProductionFactory } from "./production.ts";
 import { TYPES } from "meta-factory/http";
 import { mountProviderAuth } from "meta-factory/provider-auth";
 // Serveur HTTP de la factory : implémente factory/API.md (JSON + SSE) et sert la web UI statique.
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { writeFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -82,6 +82,12 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
   };
   const app = express();
   app.disable("x-powered-by");
+  app.use((req, _res, next) => {
+    const expected = req.get("X-Factory-Project");
+    if (expected && (!hub.current || expected !== encodeURIComponent(realpathSync(hub.current.m.root))))
+      return next(new HttpError(409, "Projet actif différent du dépôt demandé"));
+    next();
+  });
   app.use(express.json({ limit: "2mb" }));
 
   // --------------------------------------------------------------- vues calculées
@@ -155,6 +161,7 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
     return {
       project: { slug: hub.activeSlug, name: F().m.project.name, description: F().m.project.description, dir: F().m.root, phase: F().phase },
       projects: projects(),
+      research: F().research.roles,
       factory: factoryState(),
       conception: F().conceptionView(),
       tickets: F().tickets.list().map(ticketDto),
@@ -232,6 +239,14 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
     for (const send of streams) send("timeline", e);
     pushState();
   };
+  let localUrl = "";
+  function publishAddress(f: Factory | null) {
+    if (!localUrl || !f) return;
+    try {
+      const git = resolve(f.m.root, ".git");
+      if (statSync(git).isDirectory()) writeFileSync(resolve(git, "factory-url"), localUrl + "\n");
+    } catch { console.warn("Adresse locale indisponible pour les skills, utiliser USINE_URL"); }
+  }
   let bound: Factory | null = null;
   const bind = (f: Factory | null) => {
     if (bound) {
@@ -240,6 +255,7 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
       bound.off("timeline", onTimeline);
     }
     bound = f;
+    publishAddress(f);
     if (f) {
       F().on("changed", pushState);
       F().tickets.on("changed", pushState);
@@ -515,7 +531,7 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
   app.get("/api/assist/guide", (req, res, next) => {
     try {
       const proto = req.protocol || "http";
-      const host = req.get("host") || "127.0.0.1:4800";
+      const host = req.get("host") || new URL(localUrl).host;
       res.type("text/markdown; charset=utf-8").send(F().assistGuide(`${proto}://${host}`));
     } catch (e) {
       next(e);
@@ -671,6 +687,25 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
     }
   });
 
+  app.get("/api/research", wrap(() => F().research.pending()));
+  app.post("/api/research/:id", wrap(async req => {
+    const { accept } = body(req);
+    if (typeof accept !== "boolean" || !req.is("application/json") ||
+        (req.headers.origin && new URL(req.headers.origin).host !== req.get("host")))
+      throw new HttpError(400, "Décision invalide");
+    await F().research.decide(String(req.params.id), accept);
+    pushState();
+    return { ok: true };
+  }));
+
+  app.get("/api/doctor", wrap(async () => ({ conversationId: await F().doctorId() })));
+  app.post("/api/doctor/message", wrap(async (req) => {
+    const b = body(req);
+    const text = typeof b.text === "string" ? b.text.trim() : "";
+    if (!text) throw new HttpError(400, "Texte vide");
+    return { conversationId: await F().doctorMessage(text) };
+  }));
+
   app.post(
     "/api/pilot/message",
     wrap(async (req) => {
@@ -787,7 +822,12 @@ export function createServer<M extends Manifest, Factory extends ProductionFacto
   return {
     listen(port: number): Promise<Server> {
       return new Promise((ok, ko) => {
-        const s = app.listen(port, "127.0.0.1", () => ok(s));
+        const s = app.listen(port, "127.0.0.1", () => {
+          const address = s.address();
+          if (address && typeof address !== "string") localUrl = "http://" + address.address + ":" + address.port;
+          publishAddress(hub.current);
+          ok(s);
+        });
         s.on("error", ko);
       });
     },

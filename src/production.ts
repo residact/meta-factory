@@ -1,4 +1,5 @@
 import { applyDesign, designView, planDesign, detachAssets, DesignConflict, type DesignChange } from "./design.ts";
+import { Research } from "./research.ts";
 import { createAgentKit } from "./agent-kit.ts";
 import { readinessProblems, type ToolHost } from "./tools.ts";
 import type { ConceptionHost } from "./conception.ts";
@@ -55,6 +56,20 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     return {
       m: this.m,
       tickets: this.tickets,
+      ticketHistory: id => this.runsOf(id).slice(0, 5).map(r =>
+        "\nTentative " + r.attempt + " — " + JSON.stringify({
+          status: r.status, error: r.error, feedback: r.feedback,
+          controles: r.gates.filter(g => !g.ok).map(g => ({ name: g.name, extrait: g.excerpt.slice(-800) })),
+          revues: r.reviews.map(v => ({ verdict: v.verdict, resume: v.summary })),
+        }).slice(0, 3000)).join(""),
+      research: async (cid, query) => {
+        const role = cid === this.pilotId ? "pilote" : cid === this.settings.doctorConversationId ? "doctor" : null;
+        if (!role) throw new Error("Recherche interdite pour ce rôle");
+        const result = await this.research.request(cid, role, query);
+        this.emitChanged();
+        this.event(null, role, "warn", "Recherche web à valider dans l’onglet " + role);
+        return result;
+      },
       agentOf: (cid) => this.agents.get(cid),
       runOf: (cid) => this.runOfConversation(cid),
       recordReport: async (cid, report) => this.recordReport(cid, report),
@@ -100,7 +115,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
   protected async configureChildren() {}
   protected async childReport(_cid: number, _report: WorkerReport) {}
   protected async childVerdict(_cid: number, _v: Verdict) {}
-  protected roleFallbacks(): [string,string][] { return [["concepteur","pilote"]]; }
+  protected roleFallbacks(): [string,string][] { return [["concepteur","pilote"], ["doctor","pilote"]]; }
   protected conversationSupportsVideo(cid: number) {
     const role = this.roleOf(cid);
     const rm = role && this.m.models.roles[role];
@@ -108,6 +123,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
   }
   protected get videoTool() { return "video"; }
   protected get testTool() { return "test"; }
+  research!: Research;
   harness!: Harness;
   kit!: AgentKit;
   readonly git: Git;
@@ -119,6 +135,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
   protected reports = new Map<number, WorkerReport>();
   protected timeline: TimelineEvent[] = [];
   protected settings!: Settings;
+  private doctorOpening?: Promise<number>;
   protected milestones = new Map<string, MilestoneGate>();
   protected sheetAsked = new Set<string>();
   protected milestoneReadyLogged = new Set<string>();
@@ -154,6 +171,10 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     this.kit = await this.buildAgents();
     this.localModels = createLocalModels(this.m);
     this.harness = await openFactory(this.m.root, this.m.factory.data, this.localModels, this.kit.registry);
+    this.research = new Research(this.harness, async (cid, requestId, content) => {
+      const c = await this.conversation(cid);
+      await c.submit({ type: "input", content, requestId, whenBusy: "followUp" }, ctx);
+    });
     this.settings = clone((await this.harness.snapshot(FactorySettings, ctx)) ?? { paused: false, parallel: null, pilotConversationId: null, controlConversationId: null });
     for (const r of Object.values((await this.harness.snapshot(Runs, ctx))?.items ?? {})) this.runs.set(r.id, clone(r));
     for (const a of Object.values((await this.harness.snapshot(Agents, ctx))?.items ?? {})) this.agents.set(a.conversationId, clone(a));
@@ -161,6 +182,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     this.timeline = clone((await this.harness.snapshot(Timeline, ctx))?.items ?? []);
     this.project = { ...initialProject(), ...clone((await this.harness.snapshot(ProjectDoc, ctx)) ?? {}) };
     this.metrics = clone((await this.harness.snapshot(MetricsDoc, ctx)) ?? { since: Date.now(), byRole: {}, byDay: {} });
+    await this.research.pending();
     await this.restoreChildren();
     await this.ensurePilot();
     if (this.phase === "conception" || this.phase === "validation_conception") await this.ensureConcepteur();
@@ -330,6 +352,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
       specialites: Object.entries(m.agents.specialites).map(([type, sp]) => ({ type, thinking: sp.thinking ?? null })),
       reviewers: m.agents.relecteurs.map((r) => ({ id: r.id, label: r.label })),
       usage: {
+        doctor: await roleUsage(this.settings.doctorConversationId ?? null),
         pilote: await roleUsage(this.settings.pilotConversationId ?? null),
         concepteur: await roleUsage(this.project.conceptionConversationId),
         ...await this.childUsage(roleUsage),
@@ -396,7 +419,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     if (Object.keys(additions).length) m.models.providers = providers;
     // Un changement de serveur ne doit pas déplacer un autre rôle hérité au prochain chargement.
     for (const [child, parent] of this.roleFallbacks()) {
-      if (!doc.hasIn(["models", "roles", child]) && p.roles?.[parent]?.provider !== undefined && !p.roles?.[child])
+      if (m.models.roles[child] && !doc.hasIn(["models", "roles", child]) && p.roles?.[parent]?.provider !== undefined && !p.roles?.[child])
         roles.push([child, {}]);
     }
     for (const [role, r] of roles) {
@@ -443,6 +466,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
       }, ctx);
     };
     await reconf(this.settings.pilotConversationId, "pilote");
+    await reconf(this.settings.doctorConversationId, "doctor");
     await reconf(this.project.conceptionConversationId, "concepteur");
     await this.configureChildren();
     await this.mainLock.lock(() => this.git.commitPaths([basename(this.m.file)], "usine : personnel mis à jour"));
@@ -662,6 +686,33 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
       }
       return settled.status === "done" ? "done" : `unanswered: ${(settled as { reason?: string }).reason ?? "?"}`;
     });
+  }
+
+  /** Conversation du doctor : uniquement des outils de lecture des tickets. */
+  async doctorId(): Promise<number> {
+    if (!this.doctorOpening) this.doctorOpening = this.openDoctor().finally(() => { this.doctorOpening = undefined; });
+    return this.doctorOpening;
+  }
+
+  private async openDoctor(): Promise<number> {
+    if (!this.m.models.roles.doctor) throw new Error("Le rôle doctor doit être inclus dans les rôles du manifeste de cette factory.");
+    const id = this.settings.doctorConversationId;
+    const existing = id ? await this.harness.conversation(id as ConversationId, ctx) : null;
+    if (existing && id) {
+      await existing.configure({ tools: this.kit.toolsFor("doctor"), instructions: this.kit.instructions("doctor"), extensions: this.kit.extensions }, ctx);
+      return id;
+    }
+    const cid = await this.newConversation({ role: "doctor", title: "Factory Doctor", ticketId: null, cwd: this.m.root,
+      attach: (value) => { this.settings.doctorConversationId = value; } });
+    await this.saveSettings();
+    return cid;
+  }
+
+  async doctorMessage(text: string) {
+    const cid = await this.doctorId();
+    const c = await this.conversation(cid);
+    await c.submit({ type: "input", content: text, requestId: `doctor:${Date.now()}:${Math.random()}`, whenBusy: "followUp" }, ctx);
+    return cid;
   }
 
   // ================================================================ pilote
@@ -1722,7 +1773,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
   protected async phaseWork(r: Run, t: Ticket) {
     if (!r.worker.conversationId)
       await this.newConversation({
-        role: "ouvrier", title: `Ouvrier ${r.id}`, ticketId: t.id, cwd: r.worktree, thinking: t.thinking, spec: { type: t.type },
+        role: "ouvrier", title: `Ouvrier ${r.id}`, ticketId: t.id, cwd: r.worktree, thinking: t.thinking, spec: { type: t.type, ticketId: t.id },
         attach: (cid) => (r.worker.conversationId = cid),
       });
     await this.saveRun(r);
@@ -1796,7 +1847,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
     for (const g of this.m.gates) {
       if (g.when === "captures" && t.captures.length === 0) continue;
       const shotsDir = g.produces ? resolve(r.worktree, fill(g.produces, { ticket: t.id })) : null;
-      const cmd = fill(g.run, { captures: t.captures.map((c) => JSON.stringify(c)).join(" "), ticket: t.id, out: JSON.stringify(shotsDir ?? "") });
+      const cmd = fill(g.run, { captures: t.captures.map((c) => "'" + c.replaceAll("'", "'\\''") + "'").join(" "), ticket: t.id, out: JSON.stringify(shotsDir ?? "") });
       const logPath = join(logDir, `${g.id}.log`);
       this.event(t.id, "controle", "info", `contrôle ${g.id}…`);
       const res: RunResult & { cached?: boolean } = g.id === "check"
@@ -2813,7 +2864,7 @@ export abstract class ProductionFactory<M extends Manifest = Manifest, Usage ext
       `- **URL de la factory** : \`${baseUrl}\``,
       `- **Dépôt du projet** : \`${this.m.root}\``,
       `- **Phase actuelle** : \`${this.phase}\` · **Jalon courant** : \`${this.currentMilestone() ?? "aucun"}\``,
-      `- **Skills IA prêts à l'emploi** : \`usine-assist\` (assistance générale) et \`usine-debloquer\` (déblocage ciblé d'un ticket bloqué)`,
+      `- **Skills IA prêts à l'emploi** (dont \`factory-doctor\` pour le diagnostic en lecture seule) : \`usine-assist\` (assistance générale) et \`usine-debloquer\` (déblocage ciblé d'un ticket bloqué)`,
       `- **CLI prête à l'emploi** : \`tools/assist.sh\` (dans le dépôt du projet)`,
       "",
       "## Décider : prendre pour soi vs déléguer à un ouvrier",

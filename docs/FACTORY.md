@@ -172,3 +172,23 @@ un projet durable, appliquer les étapes suivantes dans le dépôt spécialisé.
 6. Tester la création d’un projet temporaire, la reconnexion, les options désactivées et les
    changements de provider. Après une évolution du socle, tester tous les hôtes liés. Si le
    fichier de verrouillage change, installer les dépendances du socle avant celles des hôtes.
+
+## Doctor, validation web et assistance
+
+Dans le tableau de bord de production, Doctor relit les tickets et leurs cinq dernières tentatives.
+Cliquer sur Analyser sans consigne lance un diagnostic général. Le rôle doctor reprend le modèle du
+pilote si models.roles.doctor est absent. Inclure doctor dans toute liste explicite options.roles.
+Le réglage peut ensuite être personnalisé dans Personnel.
+
+L’outil recherche_web interroge Bing RSS par défaut. Pour utiliser SearXNG, définir FACTORY_SEARXNG
+sur l’URL complète du point de recherche acceptant format=json. Seule la requête est envoyée au moteur.
+Doctor attend une autorisation par requête avant tout accès. Pilote attend une décision sur les cinq
+premiers résultats au maximum avant de recevoir les extraits. Les demandes restent dans la base du projet
+jusqu’à leur traitement dans l’onglet concerné. GET /api/research liste les demandes, POST /api/research/:id
+attend un booléen accept. Une erreur réseau côté Doctor laisse la possibilité de réessayer ou de refuser.
+
+Le Hub installe usine-assist, usine-debloquer et factory-doctor dans les nouveaux projets.
+Au démarrage et au changement de projet, le serveur publie son adresse dans .git/factory-url.
+Depuis le dépôt, lancer ./tools/assist.sh status. Le script accepte USINE_URL en priorité, puis
+l’adresse publiée ou FACTORY_PORT / USINE_PORT. Il vérifie le chemin du projet actif avant l’intervention.
+Pour un serveur ancien lancé sur un autre port, préciser son adresse avec USINE_URL.
