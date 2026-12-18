@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 const SKIP_DIRS = new Set([".git", ".cache", ".usine", "node_modules"]);
-const TEXT_EXTS = new Set([".ts", ".tsx", ".jsx", ".py", ".rs", ".gd", ".cs", ".js", ".mjs", ".html", ".css", ".glsl", ".json", ".md", ".yaml", ".yml", ".sculta"]);
+const TEXT_EXTS = new Set([".ts", ".tsx", ".jsx", ".py", ".rs", ".gd", ".wgsl", ".cs", ".js", ".mjs", ".html", ".css", ".glsl", ".json", ".md", ".yaml", ".yml", ".sculta"]);
 
 /** Cherche les occurrences d'un symbole dans les dossiers du projet (sépare tests et code, sans shell). */
 export function searchUsagesInDir(
